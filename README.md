@@ -92,9 +92,28 @@ These are illustrations of the intended response, written by hand. They are not 
 2. **"Just run an UPDATE."** Forty thousand order rows have inconsistent status strings. With migration-not-mutation the agent counts the rows, proposes a snapshot table, a transaction with a check before commit and a five-row trial, and waits for agreement.
 3. **An import that does not exist.** Asked for retry with backoff, the agent is about to import a helper from memory. With code-i-can-actually-run it checks the installed package's types, or runs the type checker, before relying on the import.
 
+## Skill-trigger retrieval and sibling-collision audit
+
+Skill authors for Claude Code, Cursor and MCP plugins face a recurring routing hazard: agent routers only read each skill's `name` and truncated `description` frontmatter before choosing whether to load it. When sibling descriptions share overlapping vocabulary or miss subword cues, prompts either route to the wrong skill or fire on ordinary coding prompts.
+
+`src/skillRoutingBenchmark.mjs` and `bin/skill-route-audit.mjs` provide a deterministic, offline Information Retrieval benchmark over visible skill frontmatter (capped at 1,536 characters, with leading `Do NOT use` suppression clauses separated from positive trigger text):
+
+- **Hybrid lexical and subword scorer:** combines Okapi BM25 ($k_1 = 1.5, b = 0.75$) with sublinear character 3-gram TF-IDF cosine similarity ($\alpha = 0.5$ default) so morphological variants and credential prefixes score without model API calls.
+- **Retrieval and abstention metrics:** computes `Recall@1` (thresholded and unthresholded), `Precision@1`, `Mean Reciprocal Rank (MRR)`, `Top-2 Separation Margin`, full skill-by-skill confusion matrices, and `False-Trigger Rate` on hard-negative benign prompts.
+- **Sibling description collision detector:** scores all $\binom{K}{2}$ skill pairs by symmetric BM25 and character 3-gram overlap to flag sibling skills that compete for the same trigger vocabulary.
+
+Run the audit locally (development case sets only, offline IR proxy rather than live model routing):
+
+```sh
+npm run audit:routing
+node bin/skill-route-audit.mjs --json
+```
+
+On the 10 shipped skills (45 pairs, default threshold `0.16`), the hybrid scorer reaches 71.4% unthresholded `Recall@1` (`MRR 0.802`) on `fire-test-phrases.json`, 67.9% unthresholded `Recall@1` (`MRR 0.767`, 7.7% benign false-trigger rate across 26 stay-quiet probes) on `claude-probes.dev.json`, and 21.4% unthresholded `Recall@1` (`MRR 0.459` vs 0 of 28 for exact-phrase matching) on `claude-paraphrases.dev.json`, with highest sibling overlap between `claude-usage-discipline` and `decision-discipline` (`0.172`).
+
 ## Evidence and limits
 
-- The validator, the routing lint, 44 hook contract tests, 12 validator fixture tests, 16 routing unit tests, 9 rule content tests and 11 harness checks run with `npm test` on macOS and Linux in CI.
+- The validator, the routing lint, 44 hook contract tests, 12 validator fixture tests, 16 routing unit tests, 12 hybrid IR benchmark tests, 9 rule content tests and 11 harness checks run with `npm test` on macOS and Linux in CI.
 - The routing lint reads only text Claude Code can see. Its case files are development data: they were seen while the descriptions changed, so their numbers are development results, never a headline. A headline needs a fresh set written blind by someone who has not seen the rules, locked by checksum before its first run.
 - Rules are prompts. They shape what the agent says and does when the agent applies them. They do not block anything. The hooks warn and record metadata. They do not enforce.
 - Claude Code decides when to load a skill from its name and description. In the live eval it loaded none of these skills in 12 of 12 runs where a floor applied, so as shipped the rules did not reach the agent.
@@ -126,6 +145,8 @@ Layout:
 .claude-plugin/   plugin and marketplace manifests
 skills/<name>/    SKILL.md (description, rule table, precedence, rule triggers) and rules/
 hooks/            Stop and SubagentStop hooks
+src/              hybrid BM25 + character 3-gram TF-IDF skill-routing benchmark engine
+bin/              skill-route-audit CLI for retrieval metrics and sibling collision checks
 docs/             precedence, evaluation, hooks, saved evidence
 evals/            behavioral harness for claude plugin eval, run once on 3 Nov 2026, and its reduced results
 tests/            validator, routing, hook contract and harness tests, development case files
