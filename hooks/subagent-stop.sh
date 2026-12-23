@@ -45,6 +45,7 @@ payload="$(cat 2>/dev/null)" || exit 0
 
 fields="$(printf '%s' "$payload" | jq -r '
   select(type == "object") |
+  select(.hook_event_name == "SubagentStop") |
   [ (.hook_event_name // "" | tostring), (.session_id // "" | tostring), (.agent_id // "" | tostring),
     (.agent_type // "" | tostring), (.cwd // "" | tostring), (.stop_hook_active | if . == null then "" else tostring end),
     (if (.last_assistant_message | type) == "string" then (.last_assistant_message | length | tostring) else "" end) ]

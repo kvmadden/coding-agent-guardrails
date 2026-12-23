@@ -158,6 +158,17 @@ test('SubagentStop: malformed input, an empty payload and a payload without agen
   assert.equal(fs.existsSync(path.join(state, 'agent-activity.jsonl')), false);
 });
 
+test('SubagentStop: rejects missing or unexpected event names without recording metadata', () => {
+  const state = path.join(tmp(), 'state');
+  for (const name of [undefined, null, 'Stop', 'unexpected free text', ['SubagentStop']]) {
+    const payload = { ...fixture('subagent-stop.json'), hook_event_name: name };
+    const r = runHook(SUBAGENT, payload, { env: { OPERATOR_SKILLS_STATE_DIR: state } });
+    assert.equal(r.code, 0);
+    assert.equal(r.out, '');
+    assert.equal(fs.existsSync(state), false);
+  }
+});
+
 test('SubagentStop: the off switch records nothing', () => {
   const state = path.join(tmp(), 'state');
   const r = runHook(SUBAGENT, fixture('subagent-stop.json'), { env: { OPERATOR_SKILLS_STATE_DIR: state, OPERATOR_SKILLS_ACTIVITY_LOG: 'off' } });
